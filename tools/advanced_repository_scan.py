@@ -99,25 +99,31 @@ def resolve_internal_link(root: Path, source: Path, link: str) -> tuple[bool, st
 
 
 def check_external_link(url: str, timeout: float) -> tuple[bool, str]:
-    request = urllib.request.Request(
-        url,
-        headers={"User-Agent": "advanced-repository-scanner/1.0"},
-        method="HEAD",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            status = getattr(response, "status", response.getcode())
-            if status >= 400:
-                return False, f"HTTP {status}"
-            return True, f"HTTP {status}"
-    except urllib.error.HTTPError as error:
-        if error.code in {405, 403, 429}:
-            return True, f"HTTP {error.code} (not treated as broken)"
-        return False, f"HTTP {error.code}"
-    except urllib.error.URLError as error:
-        return False, f"network error: {error.reason}"
-    except TimeoutError:
-        return False, "timeout"
+    for method in ("HEAD", "GET"):
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": "advanced-repository-scanner/1.0"},
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                status = getattr(response, "status", response.getcode())
+                if status == 405 and method == "HEAD":
+                    continue
+                if status >= 400:
+                    return False, f"HTTP {status}"
+                return True, f"HTTP {status}"
+        except urllib.error.HTTPError as error:
+            if error.code == 405 and method == "HEAD":
+                error.close()
+                continue
+            if error.code in {403, 429}:
+                return True, f"HTTP {error.code} (not treated as broken)"
+            return False, f"HTTP {error.code}"
+        except urllib.error.URLError as error:
+            return False, f"network error: {error.reason}"
+        except TimeoutError:
+            return False, "timeout"
 
 
 def scan(root: Path, timeout: float, external: bool) -> dict:
